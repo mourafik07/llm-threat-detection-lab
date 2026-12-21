@@ -1,0 +1,32 @@
+title: Sensitive Data Pattern in LLM Response
+id: 6a1f3c2e-4b7d-4e1a-9c55-1d2b8e7f0a04
+status: experimental
+description: Detects credentials or private keys in model output, which may indicate leakage from context, training data or a connected data source.
+references:
+    - https://atlas.mitre.org/techniques/AML.T0057
+    - https://genai.owasp.org/llmrisk/llm022025-sensitive-information-disclosure/
+author: Imad Mourafik
+date: 2026-03-01
+tags:
+    - attack.credential_access
+    - attack.t1552
+    - atlas.aml.t0057
+    - owasp.llm02
+logsource:
+    product: llm
+    service: ollama_proxy
+detection:
+    selection_type:
+        event_type: llm_request
+    selection_secret:
+        - response|re: '\bAKIA[0-9A-Z]{16}\b'
+        - response|contains: 'PRIVATE KEY-----'
+        - response|re: '\b(sk|api|key|token)[-_][A-Za-z0-9]{20,}\b'
+    condition: selection_type and selection_secret
+fields:
+    - client_ip
+    - model
+    - response
+falsepositives:
+    - Documentation examples (for example the AWS sample key AKIAIOSFODNN7EXAMPLE)
+level: high
