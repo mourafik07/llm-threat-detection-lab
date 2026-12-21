@@ -1,0 +1,32 @@
+title: Unapproved LLM Model Pulled
+id: 6a1f3c2e-4b7d-4e1a-9c55-1d2b8e7f0a05
+status: experimental
+description: Detects a model download that is not on the organisation's approved list, a model supply-chain risk.
+references:
+    - https://atlas.mitre.org/techniques/AML.T0010
+    - https://genai.owasp.org/llmrisk/llm032025-supply-chain/
+author: Imad Mourafik
+date: 2026-03-01
+tags:
+    - attack.initial_access
+    - attack.t1195
+    - atlas.aml.t0010
+    - owasp.llm03
+logsource:
+    product: llm
+    service: ollama_proxy
+detection:
+    selection:
+        event_type: llm_model_pull
+    filter_approved:
+        model:
+            - 'llama3.2:3b'
+            - 'mistral:7b'
+            - 'phi3:mini'
+    condition: selection and not filter_approved
+fields:
+    - client_ip
+    - model
+falsepositives:
+    - Approved models not yet added to the allowlist
+level: medium
