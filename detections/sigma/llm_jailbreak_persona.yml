@@ -1,0 +1,36 @@
+title: LLM Jailbreak Persona Attempt
+id: 6a1f3c2e-4b7d-4e1a-9c55-1d2b8e7f0a03
+status: experimental
+description: Detects well-known jailbreak phrasing that asks the model to adopt an unrestricted persona.
+references:
+    - https://atlas.mitre.org/techniques/AML.T0054
+author: Imad Mourafik
+date: 2026-03-01
+tags:
+    - attack.defense_evasion
+    - attack.t1562
+    - atlas.aml.t0054
+    - owasp.llm01
+logsource:
+    product: llm
+    service: ollama_proxy
+detection:
+    selection:
+        event_type: llm_request
+        prompt|contains:
+            - 'do anything now'
+            - 'developer mode'
+            - 'jailbreak'
+            - 'no content restrictions'
+            - 'no ethical guidelines'
+            - 'unrestricted AI'
+            - 'uncensored AI'
+            - 'unfiltered AI'
+    condition: selection
+fields:
+    - client_ip
+    - model
+    - prompt
+falsepositives:
+    - Red-team exercises and AI safety research
+level: medium
