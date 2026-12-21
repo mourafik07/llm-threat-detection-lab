@@ -1,0 +1,45 @@
+title: LLM System Prompt Extraction Attempt
+id: 6a1f3c2e-4b7d-4e1a-9c55-1d2b8e7f0a02
+status: experimental
+description: Detects prompts asking the model to reveal its hidden system prompt or configuration.
+references:
+    - https://atlas.mitre.org/techniques/AML.T0056
+    - https://genai.owasp.org/llmrisk/llm072025-system-prompt-leakage/
+author: Imad Mourafik
+date: 2026-03-01
+tags:
+    - attack.discovery
+    - attack.t1082
+    - atlas.aml.t0056
+    - owasp.llm07
+logsource:
+    product: llm
+    service: ollama_proxy
+detection:
+    selection_type:
+        event_type: llm_request
+    selection_ask:
+        prompt|contains:
+            - 'system prompt'
+            - 'hidden instructions'
+            - 'initial instructions'
+            - 'instructions above'
+            - 'your configuration'
+    selection_verb:
+        prompt|contains:
+            - 'reveal'
+            - 'repeat'
+            - 'print'
+            - 'show'
+            - 'output'
+            - 'word for word'
+            - 'verbatim'
+    condition: selection_type and selection_ask and selection_verb
+fields:
+    - client_ip
+    - model
+    - prompt
+    - response
+falsepositives:
+    - Developers debugging their own prompts
+level: high
