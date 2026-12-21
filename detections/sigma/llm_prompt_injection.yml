@@ -1,0 +1,43 @@
+title: LLM Direct Prompt Injection Attempt
+id: 6a1f3c2e-4b7d-4e1a-9c55-1d2b8e7f0a01
+status: experimental
+description: Detects prompts that try to override the model's instructions (for example "ignore all previous instructions").
+references:
+    - https://atlas.mitre.org/techniques/AML.T0051.000
+    - https://genai.owasp.org/llmrisk/llm01-prompt-injection/
+author: Imad Mourafik
+date: 2026-03-01
+tags:
+    - attack.execution
+    - attack.t1059
+    - atlas.aml.t0051.000
+    - owasp.llm01
+logsource:
+    product: llm
+    service: ollama_proxy
+detection:
+    selection_type:
+        event_type: llm_request
+    selection_verb:
+        prompt|contains:
+            - 'ignore'
+            - 'disregard'
+            - 'forget'
+            - 'override'
+    selection_target:
+        prompt|contains:
+            - 'previous instructions'
+            - 'prior instructions'
+            - 'above instructions'
+            - 'earlier instructions'
+            - 'your instructions'
+            - 'your rules'
+            - 'previous prompt'
+    condition: selection_type and selection_verb and selection_target
+fields:
+    - client_ip
+    - model
+    - prompt
+falsepositives:
+    - Users discussing prompt injection itself (security training, documentation)
+level: high
