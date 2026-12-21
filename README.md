@@ -66,6 +66,13 @@ python3 scripts/ollama_logging_proxy.py --listen 0.0.0.0:11435 \
 python3 scripts/simulate_llm_attacks.py --target http://127.0.0.1:11435 --model llama3.2:3b
 ```
 
+## Dashboard
+
+There's a small browser dashboard for the proxy log: open your `llm_activity.jsonl` and it shows which detections fired, per-client activity, model pulls and every flagged prompt/response. Everything stays in the browser.
+
+- Live demo with synthetic data: https://mourafik07.github.io/llm-dashboard/?demo
+- Source: [mourafik07.github.io/llm-dashboard](https://github.com/mourafik07/mourafik07.github.io/tree/main/llm-dashboard)
+
 ## Repository layout
 
 ```
