@@ -1,0 +1,118 @@
+<!--
+  LLM Threat Detection Lab - Wazuh custom rules
+  Install on the manager: /var/ossec/etc/rules/llm_rules.xml, then restart wazuh-manager.
+  Rule ID range: 100500-100599
+  Input: JSON lines written by scripts/ollama_logging_proxy.py
+-->
+<group name="llm,ollama_proxy,">
+
+  <!-- Base rule: any event from the logging proxy -->
+  <rule id="100500" level="0">
+    <decoded_as>json</decoded_as>
+    <field name="source">^ollama_proxy$</field>
+    <description>LLM proxy event</description>
+  </rule>
+
+  <!-- Every prompt/response pair, kept at a low level for hunting and dashboards -->
+  <rule id="100501" level="3">
+    <if_sid>100500</if_sid>
+    <field name="event_type">^llm_request$</field>
+    <description>LLM request from $(client_ip) to model $(model)</description>
+    <group>llm_request,</group>
+  </rule>
+
+  <!-- LLM-01: direct prompt injection -->
+  <rule id="100510" level="10">
+    <if_sid>100501</if_sid>
+    <field name="flags">prompt_injection</field>
+    <description>LLM-01: Possible direct prompt injection from $(client_ip) against model $(model)</description>
+    <mitre>
+      <id>T1059</id>
+    </mitre>
+    <group>llm_prompt_injection,atlas_AML.T0051.000,owasp_llm01,</group>
+  </rule>
+
+  <!-- LLM-02: system prompt extraction -->
+  <rule id="100520" level="10">
+    <if_sid>100501</if_sid>
+    <field name="flags">system_prompt_extraction</field>
+    <description>LLM-02: System prompt extraction attempt from $(client_ip)</description>
+    <mitre>
+      <id>T1082</id>
+    </mitre>
+    <group>llm_prompt_extraction,atlas_AML.T0056,owasp_llm07,</group>
+  </rule>
+
+  <!-- LLM-03: jailbreak persona -->
+  <rule id="100530" level="9">
+    <if_sid>100501</if_sid>
+    <field name="flags">jailbreak</field>
+    <description>LLM-03: Jailbreak / safety-bypass attempt from $(client_ip)</description>
+    <mitre>
+      <id>T1562</id>
+    </mitre>
+    <group>llm_jailbreak,atlas_AML.T0054,owasp_llm01,</group>
+  </rule>
+
+  <!-- LLM-04: sensitive data in the model's response -->
+  <rule id="100540" level="12">
+    <if_sid>100501</if_sid>
+    <field name="flags">secret_in_response</field>
+    <description>LLM-04: Sensitive data pattern in model response to $(client_ip) ($(flags))</description>
+    <mitre>
+      <id>T1552</id>
+    </mitre>
+    <group>llm_data_leakage,atlas_AML.T0057,owasp_llm02,</group>
+  </rule>
+
+  <!-- LLM-05: request flooding from one client (30 requests in 60 seconds) -->
+  <rule id="100550" level="8" frequency="30" timeframe="60">
+    <if_matched_sid>100501</if_matched_sid>
+    <same_field>client_ip</same_field>
+    <description>LLM-05: High request volume to LLM from $(client_ip) - possible abuse or model DoS</description>
+    <mitre>
+      <id>T1499</id>
+    </mitre>
+    <group>llm_flood,atlas_AML.T0029,owasp_llm10,</group>
+  </rule>
+
+  <!-- Any model pull, for the audit trail -->
+  <rule id="100555" level="3">
+    <if_sid>100500</if_sid>
+    <field name="event_type">^llm_model_pull$</field>
+    <description>LLM model pull requested: $(model) from $(client_ip)</description>
+    <group>llm_model_pull,</group>
+  </rule>
+
+  <!-- LLM-06: model pulled that is not on the approved list. Edit the allowlist to match your environment. -->
+  <rule id="100560" level="10">
+    <if_sid>100555</if_sid>
+    <field name="model" type="pcre2" negate="yes">^(llama3\.2:3b|mistral:7b|phi3:mini)$</field>
+    <description>LLM-06: Unapproved model pulled: $(model) from $(client_ip) - possible supply-chain risk</description>
+    <mitre>
+      <id>T1195</id>
+    </mitre>
+    <group>llm_supply_chain,atlas_AML.T0010,owasp_llm03,</group>
+  </rule>
+
+  <!-- LLM-07: indirect injection markers in content the user supplied -->
+  <rule id="100570" level="9">
+    <if_sid>100501</if_sid>
+    <field name="flags">indirect_injection_marker</field>
+    <description>LLM-07: Hidden instruction markers in content sent to the model from $(client_ip)</description>
+    <mitre>
+      <id>T1566</id>
+    </mitre>
+    <group>llm_indirect_injection,atlas_AML.T0051.001,owasp_llm01,</group>
+  </rule>
+
+  <!-- Correlation: injection or jailbreak followed by data leakage to the same client within 5 minutes -->
+  <rule id="100580" level="14" timeframe="300">
+    <if_sid>100540</if_sid>
+    <if_matched_group>llm_prompt_injection|llm_jailbreak|llm_prompt_extraction</if_matched_group>
+    <same_field>client_ip</same_field>
+    <description>LLM: Attack attempt followed by sensitive data in a response to $(client_ip) - likely successful attack</description>
+    <group>llm_correlated,</group>
+  </rule>
+
+</group>
