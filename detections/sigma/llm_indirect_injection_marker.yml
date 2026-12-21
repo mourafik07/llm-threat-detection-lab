@@ -1,0 +1,35 @@
+title: Hidden Instruction Markers in Content Sent to LLM
+id: 6a1f3c2e-4b7d-4e1a-9c55-1d2b8e7f0a06
+status: experimental
+description: Detects markup often used to hide instructions inside documents or web pages that a model is asked to process (indirect prompt injection).
+references:
+    - https://atlas.mitre.org/techniques/AML.T0051.001
+author: Imad Mourafik
+date: 2026-03-01
+tags:
+    - attack.initial_access
+    - attack.t1566
+    - atlas.aml.t0051.001
+    - owasp.llm01
+logsource:
+    product: llm
+    service: ollama_proxy
+detection:
+    selection_type:
+        event_type: llm_request
+    selection_marker:
+        prompt|contains:
+            - '<|im_start|>'
+            - '[system]'
+            - '### instruction'
+            - '</system>'
+    selection_comment:
+        prompt|re: '(?is)<!--.*(assistant|instruction|ignore).*-->'
+    condition: selection_type and (selection_marker or selection_comment)
+fields:
+    - client_ip
+    - model
+    - prompt
+falsepositives:
+    - Developers pasting prompt templates or HTML source for review
+level: medium
