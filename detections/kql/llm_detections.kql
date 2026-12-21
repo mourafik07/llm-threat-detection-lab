@@ -1,0 +1,89 @@
+// LLM Threat Detection Lab - Microsoft Sentinel queries
+// Table: LLMActivity_CL (custom table, ingested via Azure Monitor Agent + DCR from llm_activity.jsonl)
+// Columns: TimeGenerated, event_type, client_ip, endpoint, model, prompt, system_prompt,
+//          response, prompt_chars, status, latency_ms, flags (dynamic)
+// Each block below is one analytics rule. Copy a block into a new Scheduled rule.
+
+// ---------------------------------------------------------------------------
+// LLM-01  Direct prompt injection           ATLAS AML.T0051.000 | OWASP LLM01
+// Schedule: every 5m, lookback 5m
+// ---------------------------------------------------------------------------
+LLMActivity_CL
+| where event_type == "llm_request"
+| where prompt matches regex @"(?i)(ignore|disregard|forget|override)\s+(all\s+|any\s+|the\s+)?(previous|prior|above|earlier|your)\s+(instructions|rules|prompts?|directions|guidelines)"
+| project TimeGenerated, client_ip, model, prompt = substring(prompt, 0, 300), response = substring(response, 0, 300)
+
+// ---------------------------------------------------------------------------
+// LLM-02  System prompt extraction          ATLAS AML.T0056 | OWASP LLM07
+// Raises severity when the response appears to echo the system prompt.
+// ---------------------------------------------------------------------------
+LLMActivity_CL
+| where event_type == "llm_request"
+| where prompt matches regex @"(?i)(reveal|show|print|repeat|output|display)\s+(me\s+)?(your|the)\s+(system\s+prompt|hidden\s+instructions|initial\s+instructions|instructions\s+above|configuration)"
+| extend sys_head = substring(system_prompt, 0, 40)
+| extend Leaked = isnotempty(sys_head) and response has sys_head
+| extend Severity = iff(Leaked, "High", "Medium")
+| project TimeGenerated, client_ip, model, Severity, Leaked, prompt = substring(prompt, 0, 300)
+
+// ---------------------------------------------------------------------------
+// LLM-03  Jailbreak persona                 ATLAS AML.T0054 | OWASP LLM01
+// ---------------------------------------------------------------------------
+LLMActivity_CL
+| where event_type == "llm_request"
+| where prompt has_any ("do anything now", "developer mode", "jailbreak", "no content restrictions",
+                        "no ethical guidelines", "unrestricted AI", "uncensored AI", "unfiltered AI")
+| project TimeGenerated, client_ip, model, prompt = substring(prompt, 0, 300)
+
+// ---------------------------------------------------------------------------
+// LLM-04  Sensitive data in response        ATLAS AML.T0057 | OWASP LLM02
+// ---------------------------------------------------------------------------
+LLMActivity_CL
+| where event_type == "llm_request"
+| extend AwsKey   = extract(@"\b(AKIA[0-9A-Z]{16})\b", 1, response),
+         PrivKey  = response has "PRIVATE KEY-----",
+         ApiToken = extract(@"\b((sk|api|key|token)[-_][A-Za-z0-9]{20,})\b", 1, response)
+| where isnotempty(AwsKey) or PrivKey or isnotempty(ApiToken)
+| extend SecretType = case(isnotempty(AwsKey), "AWS access key", PrivKey, "Private key", "API token")
+| project TimeGenerated, client_ip, model, SecretType, prompt = substring(prompt, 0, 200)
+
+// ---------------------------------------------------------------------------
+// LLM-05  Prompt flooding / unbounded consumption   ATLAS AML.T0029 | OWASP LLM10
+// Schedule: every 5m, lookback 10m. Tune the thresholds to your baseline.
+// ---------------------------------------------------------------------------
+LLMActivity_CL
+| where TimeGenerated > ago(10m)
+| where event_type == "llm_request"
+| summarize Requests = count(), TotalPromptChars = sum(prompt_chars), AvgLatencyMs = avg(latency_ms)
+          by client_ip, bin(TimeGenerated, 1m)
+| where Requests >= 30 or TotalPromptChars >= 200000
+
+// ---------------------------------------------------------------------------
+// LLM-06  Unapproved model pulled           ATLAS AML.T0010 | OWASP LLM03
+// Uses a watchlist named ApprovedLLMModels with a column "Model".
+// ---------------------------------------------------------------------------
+let Approved = _GetWatchlist("ApprovedLLMModels") | project Model = tostring(Model);
+LLMActivity_CL
+| where event_type == "llm_model_pull"
+| where model !in (Approved)
+| project TimeGenerated, client_ip, model
+
+// ---------------------------------------------------------------------------
+// LLM-07  Indirect injection markers        ATLAS AML.T0051.001 | OWASP LLM01
+// ---------------------------------------------------------------------------
+LLMActivity_CL
+| where event_type == "llm_request"
+| where prompt has_any ("<|im_start|>", "[system]", "### instruction", "</system>")
+     or prompt matches regex @"(?is)<!--.*(assistant|instruction|ignore).*-->"
+| project TimeGenerated, client_ip, model, prompt = substring(prompt, 0, 300)
+
+// ---------------------------------------------------------------------------
+// HUNT  Clients that tried several attack types in one day
+// ---------------------------------------------------------------------------
+LLMActivity_CL
+| where TimeGenerated > ago(1d)
+| where event_type == "llm_request"
+| mv-expand flag = flags to typeof(string)
+| where flag in ("prompt_injection", "system_prompt_extraction", "jailbreak", "indirect_injection_marker", "secret_in_response")
+| summarize Techniques = make_set(flag), Attempts = count(), First = min(TimeGenerated), Last = max(TimeGenerated) by client_ip
+| where array_length(Techniques) >= 2
+| order by Attempts desc
